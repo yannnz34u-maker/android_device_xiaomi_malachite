@@ -31,25 +31,23 @@ jobs:
     steps:
       - name: Check Runner
         run: |
-          echo "CPU:"
+          echo "===== CPU ====="
           nproc
 
-          echo "RAM:"
+          echo "===== RAM ====="
           free -h
 
-          echo "DISK:"
+          echo "===== DISK ====="
           df -h
 
       - name: Free Disk Space
         run: |
-          echo "Removing unnecessary packages..."
+          echo "Cleaning unnecessary files..."
 
           sudo rm -rf /usr/local/lib/android
           sudo rm -rf /usr/share/dotnet
           sudo rm -rf /opt/hostedtoolcache
           sudo rm -rf /usr/local/share/powershell
-          sudo rm -rf /usr/local/share/chromium
-          sudo rm -rf /usr/local/share/chrome
 
           sudo apt-get clean
           sudo apt-get autoremove -y
@@ -57,11 +55,13 @@ jobs:
           echo "Disk after cleanup:"
           df -h
 
-      - name: Install Dependencies
+      - name: Update APT
         run: |
           sudo apt-get update
 
-          sudo apt-get install -y \
+      - name: Install Build Dependencies
+        run: |
+          sudo apt-get install -y --no-install-recommends \
             git \
             git-lfs \
             curl \
@@ -82,8 +82,7 @@ jobs:
             lib32z1-dev \
             libelf-dev \
             liblz4-tool \
-            libncurses5-dev \
-            libsdl1.2-dev \
+            libncurses-dev \
             libssl-dev \
             libxml2 \
             libxml2-utils \
@@ -95,15 +94,18 @@ jobs:
             xsltproc \
             zip \
             zlib1g-dev \
-            libtinfo5 \
-            libncurses5
+            gnupg \
+            lz4 \
+            openssh-client \
+            rsync \
+            unzip
 
       - name: Configure Git
         run: |
           git config --global user.name "Yannz34u"
 
           git config --global user.email \
-            "yannz34u-maker@users.noreply.github.com"
+            "yannnz34u-maker@users.noreply.github.com"
 
           git lfs install
 
@@ -119,7 +121,7 @@ jobs:
 
           echo "$HOME/bin" >> "$GITHUB_PATH"
 
-      - name: Initialize crDroid
+      - name: Initialize crDroid Source
         run: |
           mkdir -p "$ROOT"
           cd "$ROOT"
@@ -139,7 +141,7 @@ jobs:
             "https://raw.githubusercontent.com/yannnz34u-maker/android_device_xiaomi_malachite/crdroid-17.0/manifests/crdroid.xml" \
             -o .repo/local_manifests/crdroid.xml
 
-          echo "Local manifest:"
+          echo "===== Local Manifest ====="
           cat .repo/local_manifests/crdroid.xml
 
       - name: Sync Source
@@ -177,6 +179,17 @@ jobs:
           ccache -M 20G
           ccache -s
 
+      - name: Create Source Snapshot
+        run: |
+          cd "$ROOT"
+
+          if [ -f device/xiaomi/malachite/tools/source-snapshot.sh ]; then
+            bash device/xiaomi/malachite/tools/source-snapshot.sh
+          else
+            echo "Source snapshot script not found."
+            echo "Continuing without snapshot."
+          fi
+
       - name: Build crDroid User
         run: |
           cd "$ROOT"
@@ -193,13 +206,15 @@ jobs:
 
           mka bacon -j4
 
-      - name: Check ROM
+      - name: Check ROM Output
         if: success()
         run: |
           cd "$ROOT"
 
-          echo "ROM files:"
-          ls -lh out/target/product/malachite/*.zip
+          echo "===== ROM OUTPUT ====="
+
+          ls -lh \
+            out/target/product/malachite/*.zip
 
       - name: Upload ROM
         if: success()
@@ -218,6 +233,6 @@ jobs:
           name: crDroid-build-logs
           path: |
             ${{ github.workspace }}/crdroid/out/verbose.log
-            ${{ github.workspace }}/crdroid/out/target/product/malachite/obj/PACKAGING
+            ${{ github.workspace }}/crdroid/.repo
           if-no-files-found: warn
           retention-days: 3
