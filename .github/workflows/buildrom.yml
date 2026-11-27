@@ -9,8 +9,8 @@ permissions:
 
 jobs:
   build:
-    name: Build crDroid 13 Release - Malachite
-    runs-on: self-hosted
+    name: Build crDroid 13 - Malachite User
+    runs-on: ubuntu-24.04
     timeout-minutes: 360
 
     env:
@@ -29,27 +29,35 @@ jobs:
       ROOT: ${{ github.workspace }}/crdroid
 
     steps:
-      - name: Check Build Environment
+      - name: Check Runner
         run: |
-          echo "================================"
-          echo "CPU"
+          echo "CPU:"
           nproc
 
-          echo "================================"
-          echo "RAM"
+          echo "RAM:"
           free -h
 
-          echo "================================"
-          echo "DISK"
+          echo "DISK:"
           df -h
 
-          echo "================================"
-          echo "Create build directory"
+      - name: Free Disk Space
+        run: |
+          echo "Removing unnecessary packages..."
 
-          mkdir -p "$ROOT"
-          mkdir -p "$CCACHE_DIR"
+          sudo rm -rf /usr/local/lib/android
+          sudo rm -rf /usr/share/dotnet
+          sudo rm -rf /opt/hostedtoolcache
+          sudo rm -rf /usr/local/share/powershell
+          sudo rm -rf /usr/local/share/chromium
+          sudo rm -rf /usr/local/share/chrome
 
-      - name: Install Build Dependencies
+          sudo apt-get clean
+          sudo apt-get autoremove -y
+
+          echo "Disk after cleanup:"
+          df -h
+
+      - name: Install Dependencies
         run: |
           sudo apt-get update
 
@@ -111,43 +119,47 @@ jobs:
 
           echo "$HOME/bin" >> "$GITHUB_PATH"
 
-      - name: Initialize crDroid Source
-        working-directory: ${{ env.ROOT }}
+      - name: Initialize crDroid
         run: |
+          mkdir -p "$ROOT"
+          cd "$ROOT"
+
           repo init \
             -u https://github.com/crdroidandroid/android.git \
             -b "$ROM_BRANCH" \
             --git-lfs
 
-      - name: Add Malachite Local Manifest
-        working-directory: ${{ env.ROOT }}
+      - name: Add Malachite Manifest
         run: |
+          cd "$ROOT"
+
           mkdir -p .repo/local_manifests
 
-          curl -fsSL \
+          curl -fL \
             "https://raw.githubusercontent.com/yannnz34u-maker/android_device_xiaomi_malachite/crdroid-17.0/manifests/crdroid.xml" \
             -o .repo/local_manifests/crdroid.xml
 
-          echo "================================"
           echo "Local manifest:"
           cat .repo/local_manifests/crdroid.xml
 
-      - name: Sync crDroid Source
-        working-directory: ${{ env.ROOT }}
+      - name: Sync Source
         run: |
+          cd "$ROOT"
+
           repo sync \
             -c \
             --no-clone-bundle \
             --no-tags \
             --optimized-fetch \
             --force-sync \
-            -j8
+            -j4
 
       - name: Verify Device Tree
-        working-directory: ${{ env.ROOT }}
         run: |
+          cd "$ROOT"
+
           if [ ! -d device/xiaomi/malachite ]; then
-            echo "ERROR: malachite device tree not found"
+            echo "ERROR: Device tree not found"
             exit 1
           fi
 
@@ -156,34 +168,19 @@ jobs:
             exit 1
           fi
 
-          echo "Device tree found."
-
-      - name: Verify Release Keys
-        working-directory: ${{ env.ROOT }}
-        run: |
-          if [ ! -d vendor/lineage-priv ]; then
-            echo "ERROR: vendor/lineage-priv not found"
-            echo "Release signing keys must be available"
-            echo "through the device's vendor configuration."
-            exit 1
-          fi
-
-          echo "Private signing directory found."
+          echo "Malachite device tree verified."
 
       - name: Configure CCache
-        working-directory: ${{ env.ROOT }}
         run: |
-          ccache -M 50G
+          mkdir -p "$CCACHE_DIR"
+
+          ccache -M 20G
           ccache -s
 
-      - name: Create Source Snapshot
-        working-directory: ${{ env.ROOT }}
-        run: |
-          bash device/xiaomi/malachite/tools/source-snapshot.sh
-
       - name: Build crDroid User
-        working-directory: ${{ env.ROOT }}
         run: |
+          cd "$ROOT"
+
           source build/envsetup.sh
 
           export BUILD_USERNAME="Yannz34u"
@@ -194,29 +191,23 @@ jobs:
 
           breakfast malachite user
 
-          echo "================================"
-          echo "Build configuration:"
-          echo "DEVICE: malachite"
-          echo "VARIANT: user"
-          echo "BRANCH: crDroid 17.0"
+          mka bacon -j4
 
-          mka otapackage -j8
-
-      - name: Check ROM Output
-        working-directory: ${{ env.ROOT }}
+      - name: Check ROM
+        if: success()
         run: |
-          echo "================================"
-          echo "ROM output"
+          cd "$ROOT"
 
+          echo "ROM files:"
           ls -lh out/target/product/malachite/*.zip
 
-      - name: Upload crDroid ROM
+      - name: Upload ROM
         if: success()
         uses: actions/upload-artifact@v4
         with:
-          name: crDroid-13-mal achite-user-release
+          name: crDroid-13-mal achite-user
           path: |
-            ${{ env.ROOT }}/out/target/product/malachite/*.zip
+            ${{ github.workspace }}/crdroid/out/target/product/malachite/*.zip
           if-no-files-found: error
           retention-days: 7
 
@@ -226,7 +217,7 @@ jobs:
         with:
           name: crDroid-build-logs
           path: |
-            ${{ env.ROOT }}/out/verbose.log
-            ${{ env.ROOT }}/out/target/product/malachite/obj/PACKAGING
+            ${{ github.workspace }}/crdroid/out/verbose.log
+            ${{ github.workspace }}/crdroid/out/target/product/malachite/obj/PACKAGING
           if-no-files-found: warn
           retention-days: 3
