@@ -1,0 +1,232 @@
+
+name: crDroid 13 - Android 17 - Malachite
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build crDroid 13 Release - Malachite
+    runs-on: self-hosted
+    timeout-minutes: 360
+
+    env:
+      DEVICE: malachite
+      ROM_BRANCH: 17.0
+      DEVICE_BRANCH: crdroid-17.0
+
+      BUILD_VARIANT: user
+
+      KBUILD_BUILD_USER: userbuild
+      KBUILD_BUILD_HOST: Yannz34u
+
+      USE_CCACHE: 1
+      CCACHE_DIR: ${{ github.workspace }}/.ccache
+
+      ROOT: ${{ github.workspace }}/crdroid
+
+    steps:
+      - name: Check Build Environment
+        run: |
+          echo "================================"
+          echo "CPU"
+          nproc
+
+          echo "================================"
+          echo "RAM"
+          free -h
+
+          echo "================================"
+          echo "DISK"
+          df -h
+
+          echo "================================"
+          echo "Create build directory"
+
+          mkdir -p "$ROOT"
+          mkdir -p "$CCACHE_DIR"
+
+      - name: Install Build Dependencies
+        run: |
+          sudo apt-get update
+
+          sudo apt-get install -y \
+            git \
+            git-lfs \
+            curl \
+            wget \
+            python3 \
+            python-is-python3 \
+            openjdk-17-jdk \
+            bc \
+            bison \
+            build-essential \
+            ccache \
+            flex \
+            g++-multilib \
+            gcc-multilib \
+            gperf \
+            imagemagick \
+            lib32readline-dev \
+            lib32z1-dev \
+            libelf-dev \
+            liblz4-tool \
+            libncurses5-dev \
+            libsdl1.2-dev \
+            libssl-dev \
+            libxml2 \
+            libxml2-utils \
+            lzop \
+            pngcrush \
+            rsync \
+            schedtool \
+            squashfs-tools \
+            xsltproc \
+            zip \
+            zlib1g-dev \
+            libtinfo5 \
+            libncurses5
+
+      - name: Configure Git
+        run: |
+          git config --global user.name "Yannz34u"
+
+          git config --global user.email \
+            "yannz34u-maker@users.noreply.github.com"
+
+          git lfs install
+
+      - name: Install Repo Tool
+        run: |
+          mkdir -p "$HOME/bin"
+
+          curl -fsSL \
+            https://storage.googleapis.com/git-repo-downloads/repo \
+            -o "$HOME/bin/repo"
+
+          chmod +x "$HOME/bin/repo"
+
+          echo "$HOME/bin" >> "$GITHUB_PATH"
+
+      - name: Initialize crDroid Source
+        working-directory: ${{ env.ROOT }}
+        run: |
+          repo init \
+            -u https://github.com/crdroidandroid/android.git \
+            -b "$ROM_BRANCH" \
+            --git-lfs
+
+      - name: Add Malachite Local Manifest
+        working-directory: ${{ env.ROOT }}
+        run: |
+          mkdir -p .repo/local_manifests
+
+          curl -fsSL \
+            "https://raw.githubusercontent.com/yannnz34u-maker/android_device_xiaomi_malachite/crdroid-17.0/manifests/crdroid.xml" \
+            -o .repo/local_manifests/crdroid.xml
+
+          echo "================================"
+          echo "Local manifest:"
+          cat .repo/local_manifests/crdroid.xml
+
+      - name: Sync crDroid Source
+        working-directory: ${{ env.ROOT }}
+        run: |
+          repo sync \
+            -c \
+            --no-clone-bundle \
+            --no-tags \
+            --optimized-fetch \
+            --force-sync \
+            -j8
+
+      - name: Verify Device Tree
+        working-directory: ${{ env.ROOT }}
+        run: |
+          if [ ! -d device/xiaomi/malachite ]; then
+            echo "ERROR: malachite device tree not found"
+            exit 1
+          fi
+
+          if [ ! -f device/xiaomi/malachite/lineage_malachite.mk ]; then
+            echo "ERROR: lineage_malachite.mk not found"
+            exit 1
+          fi
+
+          echo "Device tree found."
+
+      - name: Verify Release Keys
+        working-directory: ${{ env.ROOT }}
+        run: |
+          if [ ! -d vendor/lineage-priv ]; then
+            echo "ERROR: vendor/lineage-priv not found"
+            echo "Release signing keys must be available"
+            echo "through the device's vendor configuration."
+            exit 1
+          fi
+
+          echo "Private signing directory found."
+
+      - name: Configure CCache
+        working-directory: ${{ env.ROOT }}
+        run: |
+          ccache -M 50G
+          ccache -s
+
+      - name: Create Source Snapshot
+        working-directory: ${{ env.ROOT }}
+        run: |
+          bash device/xiaomi/malachite/tools/source-snapshot.sh
+
+      - name: Build crDroid User
+        working-directory: ${{ env.ROOT }}
+        run: |
+          source build/envsetup.sh
+
+          export BUILD_USERNAME="Yannz34u"
+          export BUILD_HOSTNAME="Specter"
+
+          export TARGET_BUILD_VARIANT=user
+          export BUILD_TYPE=user
+
+          breakfast malachite user
+
+          echo "================================"
+          echo "Build configuration:"
+          echo "DEVICE: malachite"
+          echo "VARIANT: user"
+          echo "BRANCH: crDroid 17.0"
+
+          mka otapackage -j8
+
+      - name: Check ROM Output
+        working-directory: ${{ env.ROOT }}
+        run: |
+          echo "================================"
+          echo "ROM output"
+
+          ls -lh out/target/product/malachite/*.zip
+
+      - name: Upload crDroid ROM
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: crDroid-13-mal achite-user-release
+          path: |
+            ${{ env.ROOT }}/out/target/product/malachite/*.zip
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Upload Build Logs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: crDroid-build-logs
+          path: |
+            ${{ env.ROOT }}/out/verbose.log
+            ${{ env.ROOT }}/out/target/product/malachite/obj/PACKAGING
+          if-no-files-found: warn
+          retention-days: 3
